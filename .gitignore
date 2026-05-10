@@ -1,0 +1,16 @@
+# Ignore executable/tool files
+*.exe
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.env/
+
+# Build output
+dist/
+build/
+
+# Secrets/config
+*.key
+.env
