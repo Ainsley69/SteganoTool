@@ -14,3 +14,20 @@ build/
 # Secrets/config
 *.key
 .env
+
+# Files
+*.docx
+*.pdf
+*.xlsx
+*.zip
+*.tar.gz
+*.log
+*.pdf
+*.csv
+*.wav
+*.png
+*.jpg
+*.jpeg
+*.mp4
+*.bmp
+*.gif
