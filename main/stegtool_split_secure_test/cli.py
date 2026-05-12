@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -24,6 +25,14 @@ from .owner_binding import (
 from .pipelines import embed_audio, embed_image, extract_audio, extract_image
 from .robustness import robust_audio_test, robust_image_test
 
+ACCOUNT_DELETE_WARNING = (
+    "[!] Warning: deleting/resetting the owner account removes the account key. "
+    "Existing stego files created with this account cannot be extracted anymore."
+)
+
+CLI_ALLOWED_ROOT = Path.cwd().resolve()
+PATH_SEGMENT_RE = re.compile(r"[\x00\r\n]")
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
@@ -33,57 +42,57 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd")
 
     p_embed = sub.add_parser("embed")
-    p_embed.add_argument("--cover", required=True, type=Path)
-    p_embed.add_argument("--secret", required=True, type=Path)
-    p_embed.add_argument("--out", required=True, type=Path)
+    p_embed.add_argument("--cover", required=True)
+    p_embed.add_argument("--secret", required=True)
+    p_embed.add_argument("--out", required=True)
     p_embed.add_argument("--passphrase", required=True)
     p_embed.add_argument("--payload-passphrase", required=True)
     p_embed.add_argument("--salt-len", type=int, default=16)
     p_embed.add_argument("--nonce-len", type=int, default=12)
 
     p_extract = sub.add_parser("extract")
-    p_extract.add_argument("--stego", required=True, type=Path)
-    p_extract.add_argument("--outdir", required=True, type=Path)
+    p_extract.add_argument("--stego", required=True)
+    p_extract.add_argument("--outdir", required=True)
     p_extract.add_argument("--passphrase", required=True)
     p_extract.add_argument("--payload-passphrase", required=True)
 
     p_embed_a = sub.add_parser("embed-audio")
-    p_embed_a.add_argument("--cover", required=True, type=Path)
-    p_embed_a.add_argument("--secret", required=True, type=Path)
-    p_embed_a.add_argument("--out", required=True, type=Path)
+    p_embed_a.add_argument("--cover", required=True)
+    p_embed_a.add_argument("--secret", required=True)
+    p_embed_a.add_argument("--out", required=True)
     p_embed_a.add_argument("--passphrase", required=True)
     p_embed_a.add_argument("--payload-passphrase", required=True)
     p_embed_a.add_argument("--salt-len", type=int, default=16)
     p_embed_a.add_argument("--nonce-len", type=int, default=12)
 
     p_extract_a = sub.add_parser("extract-audio")
-    p_extract_a.add_argument("--stego", required=True, type=Path)
-    p_extract_a.add_argument("--outdir", required=True, type=Path)
+    p_extract_a.add_argument("--stego", required=True)
+    p_extract_a.add_argument("--outdir", required=True)
     p_extract_a.add_argument("--passphrase", required=True)
     p_extract_a.add_argument("--payload-passphrase", required=True)
 
     p_compare = sub.add_parser("compare")
-    p_compare.add_argument("--original", required=True, type=Path)
-    p_compare.add_argument("--stego", required=True, type=Path)
+    p_compare.add_argument("--original", required=True)
+    p_compare.add_argument("--stego", required=True)
 
     p_compare_a = sub.add_parser("compare-audio")
-    p_compare_a.add_argument("--original", required=True, type=Path)
-    p_compare_a.add_argument("--stego", required=True, type=Path)
+    p_compare_a.add_argument("--original", required=True)
+    p_compare_a.add_argument("--stego", required=True)
 
     p_robust_a = sub.add_parser("robust-audio")
-    p_robust_a.add_argument("--stego", required=True, type=Path)
+    p_robust_a.add_argument("--stego", required=True)
     p_robust_a.add_argument("--passphrase", required=True)
     p_robust_a.add_argument("--payload-passphrase", required=True)
-    p_robust_a.add_argument("--work-dir", required=True, type=Path)
-    p_robust_a.add_argument("--report-csv", required=True, type=Path)
+    p_robust_a.add_argument("--work-dir", required=True)
+    p_robust_a.add_argument("--report-csv", required=True)
     p_robust_a.add_argument("--keep-variants", action="store_true")
 
     p_robust_i = sub.add_parser("robust-image")
-    p_robust_i.add_argument("--stego", required=True, type=Path)
+    p_robust_i.add_argument("--stego", required=True)
     p_robust_i.add_argument("--passphrase", required=True)
     p_robust_i.add_argument("--payload-passphrase", required=True)
-    p_robust_i.add_argument("--work-dir", required=True, type=Path)
-    p_robust_i.add_argument("--report-csv", required=True, type=Path)
+    p_robust_i.add_argument("--work-dir", required=True)
+    p_robust_i.add_argument("--report-csv", required=True)
     p_robust_i.add_argument("--keep-variants", action="store_true")
 
     sub.add_parser("selftest")
@@ -119,6 +128,48 @@ def _require_exists(path: Path, error_message: str) -> None:
         raise SystemExit(error_message)
 
 
+def _validate_cli_path_text(raw: str, label: str) -> str:
+    value = str(raw).strip()
+    if not value:
+        raise SystemExit(f"Invalid {label} path: empty path")
+    if PATH_SEGMENT_RE.search(value):
+        raise SystemExit(f"Invalid {label} path: control characters are not allowed")
+    normalized = value.replace("\\", "/")
+    if any(part == ".." for part in normalized.split("/")):
+        raise SystemExit(f"Invalid {label} path: parent directory traversal is not allowed")
+    return value
+
+
+def _resolve_cli_path(raw: str, label: str, must_exist: bool = False, must_be_file: bool = False) -> Path:
+    raw = _validate_cli_path_text(raw, label)
+    candidate = Path(raw).expanduser()
+    if not candidate.is_absolute():
+        candidate = CLI_ALLOWED_ROOT / candidate
+    try:
+        resolved = candidate.resolve(strict=must_exist)
+    except OSError as exc:
+        raise SystemExit(f"Invalid {label} path: {exc}")
+
+    try:
+        resolved.relative_to(CLI_ALLOWED_ROOT)
+    except ValueError:
+        raise SystemExit(f"Invalid {label} path: path must stay inside {CLI_ALLOWED_ROOT}")
+
+    if must_exist and must_be_file and not resolved.is_file():
+        raise SystemExit(f"Invalid {label} path: expected a file")
+    return resolved
+
+
+def _resolve_cli_output(raw: str, label: str) -> Path:
+    resolved = _resolve_cli_path(raw, label, must_exist=False)
+    parent = resolved.parent.resolve(strict=True) if resolved.parent.exists() else resolved.parent.resolve(strict=False)
+    try:
+        parent.relative_to(CLI_ALLOWED_ROOT)
+    except ValueError:
+        raise SystemExit(f"Invalid {label} path: parent must stay inside {CLI_ALLOWED_ROOT}")
+    return resolved
+
+
 def _require_owner_login(passphrase: str) -> None:
     if not owner_exists():
         raise SystemExit("Owner profile is not initialized. Run: signup --passphrase <passphrase>")
@@ -145,12 +196,15 @@ def main() -> int:
 
     if args.cmd == "embed":
         _require_owner_login(args.passphrase)
-        _require_exists(args.cover, "Cover image not found")
-        _require_exists(args.secret, "Secret file not found")
+        cover = _resolve_cli_path(args.cover, "cover", must_exist=True, must_be_file=True)
+        secret = _resolve_cli_path(args.secret, "secret", must_exist=True, must_be_file=True)
+        out = _resolve_cli_output(args.out, "output")
+        _require_exists(cover, "Cover image not found")
+        _require_exists(secret, "Secret file not found")
         embed_image(
-            args.cover,
-            args.secret,
-            args.out,
+            cover,
+            secret,
+            out,
             args.passphrase,
             args.salt_len,
             args.nonce_len,
@@ -160,18 +214,23 @@ def main() -> int:
 
     if args.cmd == "extract":
         _require_owner_login(args.passphrase)
-        _require_exists(args.stego, "Stego image not found")
-        extract_image(args.stego, args.outdir, args.passphrase, args.payload_passphrase)
+        stego = _resolve_cli_path(args.stego, "stego", must_exist=True, must_be_file=True)
+        outdir = _resolve_cli_output(args.outdir, "output directory")
+        _require_exists(stego, "Stego image not found")
+        extract_image(stego, outdir, args.passphrase, args.payload_passphrase)
         return 0
 
     if args.cmd == "embed-audio":
         _require_owner_login(args.passphrase)
-        _require_exists(args.cover, "Cover WAV not found")
-        _require_exists(args.secret, "Secret file not found")
+        cover = _resolve_cli_path(args.cover, "cover WAV", must_exist=True, must_be_file=True)
+        secret = _resolve_cli_path(args.secret, "secret", must_exist=True, must_be_file=True)
+        out = _resolve_cli_output(args.out, "output WAV")
+        _require_exists(cover, "Cover WAV not found")
+        _require_exists(secret, "Secret file not found")
         embed_audio(
-            args.cover,
-            args.secret,
-            args.out,
+            cover,
+            secret,
+            out,
             args.passphrase,
             args.salt_len,
             args.nonce_len,
@@ -181,34 +240,46 @@ def main() -> int:
 
     if args.cmd == "extract-audio":
         _require_owner_login(args.passphrase)
-        _require_exists(args.stego, "Stego WAV not found")
-        extract_audio(args.stego, args.outdir, args.passphrase, args.payload_passphrase)
+        stego = _resolve_cli_path(args.stego, "stego WAV", must_exist=True, must_be_file=True)
+        outdir = _resolve_cli_output(args.outdir, "output directory")
+        _require_exists(stego, "Stego WAV not found")
+        extract_audio(stego, outdir, args.passphrase, args.payload_passphrase)
         return 0
 
     if args.cmd == "compare":
-        _require_exists(args.original, "Original image not found")
-        _require_exists(args.stego, "Stego image not found")
-        report = compare_image_files(args.original, args.stego)
+        original = _resolve_cli_path(args.original, "original image", must_exist=True, must_be_file=True)
+        stego = _resolve_cli_path(args.stego, "stego image", must_exist=True, must_be_file=True)
+        _require_exists(original, "Original image not found")
+        _require_exists(stego, "Stego image not found")
+        report = compare_image_files(original, stego)
         print(format_comparison_report(report))
         return 0
 
     if args.cmd == "compare-audio":
-        _require_exists(args.original, "Original WAV not found")
-        _require_exists(args.stego, "Stego WAV not found")
-        report = compare_audio_files(args.original, args.stego)
+        original = _resolve_cli_path(args.original, "original WAV", must_exist=True, must_be_file=True)
+        stego = _resolve_cli_path(args.stego, "stego WAV", must_exist=True, must_be_file=True)
+        _require_exists(original, "Original WAV not found")
+        _require_exists(stego, "Stego WAV not found")
+        report = compare_audio_files(original, stego)
         print(format_comparison_report(report))
         return 0
 
     if args.cmd == "robust-audio":
         _require_owner_login(args.passphrase)
-        _require_exists(args.stego, "Stego WAV not found")
-        robust_audio_test(args.stego, args.passphrase, args.payload_passphrase, args.work_dir, args.report_csv, args.keep_variants)
+        stego = _resolve_cli_path(args.stego, "stego WAV", must_exist=True, must_be_file=True)
+        work_dir = _resolve_cli_output(args.work_dir, "work directory")
+        report_csv = _resolve_cli_output(args.report_csv, "report CSV")
+        _require_exists(stego, "Stego WAV not found")
+        robust_audio_test(stego, args.passphrase, args.payload_passphrase, work_dir, report_csv, args.keep_variants)
         return 0
 
     if args.cmd == "robust-image":
         _require_owner_login(args.passphrase)
-        _require_exists(args.stego, "Stego image not found")
-        robust_image_test(args.stego, args.passphrase, args.payload_passphrase, args.work_dir, args.report_csv, args.keep_variants)
+        stego = _resolve_cli_path(args.stego, "stego image", must_exist=True, must_be_file=True)
+        work_dir = _resolve_cli_output(args.work_dir, "work directory")
+        report_csv = _resolve_cli_output(args.report_csv, "report CSV")
+        _require_exists(stego, "Stego image not found")
+        robust_image_test(stego, args.passphrase, args.payload_passphrase, work_dir, report_csv, args.keep_variants)
         return 0
 
     if args.cmd == "selftest":
@@ -241,6 +312,7 @@ def main() -> int:
     if args.cmd == "reset-owner":
         if not args.yes:
             raise SystemExit("Refusing to reset without --yes")
+        print(ACCOUNT_DELETE_WARNING)
         if bool(args.passphrase) == bool(args.recovery_key):
             raise SystemExit("Provide exactly one of --passphrase or --recovery-key")
         if args.recovery_key:
@@ -253,6 +325,7 @@ def main() -> int:
     if args.cmd == "delete-owner-key":
         if not args.yes:
             raise SystemExit("Refusing to delete without --yes")
+        print(ACCOUNT_DELETE_WARNING)
         deleted = delete_owner_key()
         print("[+] Owner key deleted." if deleted else "[*] Owner key already absent.")
         return 0

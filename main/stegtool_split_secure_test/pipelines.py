@@ -234,17 +234,30 @@ def _decrypt_to_file(ct: bytes, salt: bytes, nonce: bytes, name: str, out_dir: P
     if stored_sha != calc_sha:
         raise ValueError("Integrity check failed - SHA-256 mismatch")
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / name
+    safe_name = _safe_output_filename(name)
+    out_root = out_dir.resolve()
+    out_path = (out_root / safe_name).resolve()
+    try:
+        out_path.relative_to(out_root)
+    except ValueError as exc:
+        raise ValueError("Unsafe output filename in stego header.") from exc
     i = 1
     base = out_path.stem
     suf = out_path.suffix
     while out_path.exists():
-        out_path = out_dir / f"{base}({i}){suf}"
+        out_path = (out_root / f"{base}({i}){suf}").resolve()
         i += 1
     out_path.write_bytes(file_bytes)
     print(f"[+] Extracted and decrypted to {out_path}")
     print("[+] Integrity OK (SHA-256 verified)")
     return out_path
+
+
+def _safe_output_filename(name: str) -> str:
+    safe = Path(str(name).replace("\x00", "")).name.strip()
+    if not safe or safe in {".", ".."}:
+        raise ValueError("Invalid output filename in stego header.")
+    return safe
 
 
 def _validate_secret_file_type(secret_path: Path) -> None:

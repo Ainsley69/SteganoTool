@@ -303,7 +303,10 @@ def launch_gui() -> None:
                     return
                 confirmed = messagebox.askyesno(
                     "Confirm reset",
-                    "This will permanently delete the device-bound owner profile. Continue?",
+                    "This will permanently delete the device-bound owner profile.\n\n"
+                    "Warning: existing stego files created with this account cannot be extracted anymore "
+                    "after the account key is deleted.\n\n"
+                    "Continue?",
                     parent=popup,
                 )
                 if not confirmed:
@@ -316,7 +319,11 @@ def launch_gui() -> None:
                 for child in buttons.winfo_children():
                     child.destroy()
                 ttk.Button(buttons, text="Create account", style="Primary.TButton", command=do_signup).pack(side="right")
-                messagebox.showinfo("Reset Complete", "Owner profile deleted.", parent=popup)
+                messagebox.showinfo(
+                    "Reset Complete",
+                    "Owner profile deleted.\n\nExisting stego files from this account are no longer extractable.",
+                    parent=popup,
+                )
             except Exception as exc:
                 info_var.set(str(exc))
 
@@ -484,7 +491,7 @@ def launch_gui() -> None:
         help_quick,
         justify="left",
         text=(
-            "1. Open Manage Account and create an account (first run), then log in.\n"
+            "1. On first run, create an account from the startup Authentication popup.\n"
             "2. Go to Image or Audio tab and choose cover, secret, and output files.\n"
             "3. Enter the payload passphrase in the single Passphrase field.\n"
             "4. Click Embed to create stego output.\n"
@@ -502,8 +509,10 @@ def launch_gui() -> None:
             "2. Save the recovery key shown during signup.\n"
             "3. Later runs: log in from the startup Authentication popup.\n"
             "4. Use Manage Account for recovery or reset only.\n"
-            "5. If you forget account passphrase, use Manage Account > Recovery Key.\n"
-            "6. To start fresh, use Manage Account > Delete / Reset Account."
+            "5. If you forget account passphrase, use Manage Account > Change Password.\n"
+            "6. To start fresh, use Manage Account > Delete / Reset Account.\n"
+            "7. Warning: deleting/resetting the account removes the account key.\n"
+            "   Existing stego files from that account cannot be extracted anymore."
         ),
     ).pack(anchor="w")
 
@@ -520,7 +529,7 @@ def launch_gui() -> None:
         ),
     ).pack(anchor="w")
 
-    access_recovery = ttk.LabelFrame(access_tab, text="Recovery Key", style="Card.TLabelframe")
+    access_recovery = ttk.LabelFrame(access_tab, text="Change Password", style="Card.TLabelframe")
     access_recovery.pack(fill="x", pady=(0, 10))
     recovery_key = add_field(access_recovery, 0, "Recovery key", show="*")
     recovery_new_pass = add_field(access_recovery, 1, "New passphrase", show="*")
@@ -535,7 +544,7 @@ def launch_gui() -> None:
         session["passphrase"] = new_pass
         auth_var.set("Logged in")
 
-    ttk.Button(access_recovery, text="Recover access", command=lambda: run_action("Recover passphrase", recover_action)).grid(
+    ttk.Button(access_recovery, text="Change password", command=lambda: run_action("Change password", recover_action)).grid(
         row=2, column=2, sticky="e", pady=(4, 2)
     )
 
@@ -547,7 +556,13 @@ def launch_gui() -> None:
         p = reset_pass.get().strip() or session["passphrase"]
         if not p:
             raise ValueError("Passphrase required for reset.")
-        if not messagebox.askyesno("Confirm reset", "This will permanently delete the device-bound owner profile. Continue?"):
+        if not messagebox.askyesno(
+            "Confirm reset",
+            "This will permanently delete the device-bound owner profile.\n\n"
+            "Warning: existing stego files created with this account cannot be extracted anymore "
+            "after the account key is deleted.\n\n"
+            "Continue?",
+        ):
             return False
         reset_owner(p)
         session["passphrase"] = ""
